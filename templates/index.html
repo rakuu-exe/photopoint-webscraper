@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graafikalaudade otsing</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <div class="video-background">
+        <video autoplay loop muted playsinline preload="auto">
+            <source src="{{ url_for('static', filename='videos/noire_night_v2.mp4') }}" type="video/mp4">
+            Sinu brauser ei toeta video tausta.
+        </video>
+    </div>
+    
+    <div class="video-overlay"></div>
+
+    <div class="container">
+        <header class="hero">
+            <p class="eyebrow">Photopoint web scraper</p>
+            <h1>Graafikalaudade otsing</h1>
+            <p class="subtitle">Päring andmebaasist: kuva kõik tooted, mis on kallimad kui sisestatud hind.</p>
+        </header>
+
+        {% if not database_exists %}
+            <section class="card warning-card">
+                <h2>Andmebaasi ei leitud</h2>
+                <p>Käivita enne kaabits:</p>
+                <code>python scraper.py</code>
+            </section>
+        {% endif %}
+
+        <section class="card search-card">
+            <h2>Päring hinna järgi</h2>
+            <form method="get" action="/" class="inline-form">
+                <label>
+                    Näita kaupu, mis on kallimad kui
+                    <input id="min_price" name="min_price" value="{{ raw_min_price }}" placeholder="nt 100" autocomplete="off">
+                </label>
+                <button type="submit">Otsi</button>
+                <a class="ghost-button" href="/">Tühjenda</a>
+            </form>
+
+            {% if error %}
+                <p class="message error">{{ error }}</p>
+            {% endif %}
+
+            {% if min_price is not none %}
+                <p class="hint">Leitud <strong>{{ products|length }}</strong> toodet, mille hind on suurem kui <strong>{{ "%.2f"|format(min_price) }} €</strong>.</p>
+            {% else %}
+                <p class="hint">Sisesta hind, näiteks <strong>100</strong>, ja liigu tootereal või tootenime peal, et näha preview-kaarti.</p>
+            {% endif %}
+        </section>
+
+        <section class="card">
+            <div class="section-heading">
+                <div>
+                    <h2>Tooted</h2>
+                    <p class="hint">Hover tootenime, hinna või rea kohal näitab kiiret eelvaadet.</p>
+                </div>
+            </div>
+
+            {% if products %}
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Toode</th>
+                                <th>Hind</th>
+                                <th>Pildi href</th>
+                                <th>Link</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for product in products %}
+                                <tr class="product-row"
+                                    data-title="{{ product.title|e }}"
+                                    data-price="{{ '%.2f'|format(product.price) }} €"
+                                    data-image="{{ product.picture_href|e }}"
+                                    data-url="{{ product.product_href|e }}">
+                                    <td class="product-title-cell">
+                                        <span class="product-name">{{ product.title }}</span>
+                                        <span class="preview-hint">eelvaade</span>
+                                    </td>
+                                    <td class="price-cell">{{ "%.2f"|format(product.price) }} €</td>
+                                    <td class="href-cell">
+                                        {% if product.picture_href %}
+                                            <a href="{{ product.picture_href }}" target="_blank" rel="noopener">pildi aadress</a>
+                                        {% else %}
+                                            <span class="muted">puudub</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a class="product-link" href="{{ product.product_href }}" target="_blank" rel="noopener">ava toode</a>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% elif min_price is not none %}
+                <p class="empty-state">Selle hinnaga tulemusi ei leitud.</p>
+            {% else %}
+                <p class="empty-state">Tulemuste nägemiseks tee ülal päring.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <div id="product-preview" class="product-preview" aria-hidden="true">
+        <div class="preview-image-wrap">
+            <img id="preview-image" src="" alt="">
+            <div id="preview-placeholder" class="preview-placeholder">Pilt puudub</div>
+        </div>
+        <div class="preview-content">
+            <p id="preview-title" class="preview-title"></p>
+            <p id="preview-price" class="preview-price"></p>
+            <a id="preview-link" class="preview-link" href="#" target="_blank" rel="noopener">Ava toode</a>
+        </div>
+    </div>
+
+    <script>
+        const preview = document.getElementById('product-preview');
+        const previewImage = document.getElementById('preview-image');
+        const previewPlaceholder = document.getElementById('preview-placeholder');
+        const previewTitle = document.getElementById('preview-title');
+        const previewPrice = document.getElementById('preview-price');
+        const previewLink = document.getElementById('preview-link');
+
+        function positionPreview(event) {
+            const gap = 18;
+            const cardWidth = 320;
+            const cardHeight = 390;
+
+            let left = event.clientX + gap;
+            let top = event.clientY + gap;
+
+            if (left + cardWidth > window.innerWidth - gap) {
+                left = event.clientX - cardWidth - gap;
+            }
+
+            if (top + cardHeight > window.innerHeight - gap) {
+                top = window.innerHeight - cardHeight - gap;
+            }
+
+            preview.style.left = `${Math.max(gap, left)}px`;
+            preview.style.top = `${Math.max(gap, top)}px`;
+        }
+
+        function showPreview(row, event) {
+            const title = row.dataset.title || '';
+            const price = row.dataset.price || '';
+            const image = row.dataset.image || '';
+            const url = row.dataset.url || '#';
+
+            previewTitle.textContent = title;
+            previewPrice.textContent = price;
+            previewLink.href = url;
+
+            if (image) {
+                previewPlaceholder.hidden = true;
+                previewImage.hidden = false;
+                previewImage.alt = title;
+
+                previewImage.onload = () => {
+                    previewPlaceholder.hidden = true;
+                    previewImage.hidden = false;
+                };
+
+                previewImage.onerror = () => {
+                    previewImage.removeAttribute('src');
+                    previewImage.alt = '';
+                    previewImage.hidden = true;
+                    previewPlaceholder.hidden = false;
+                };
+
+                previewImage.src = image;
+            } else {
+                previewImage.removeAttribute('src');
+                previewImage.alt = '';
+                previewImage.hidden = true;
+                previewPlaceholder.hidden = false;
+            }
+
+            positionPreview(event);
+            preview.classList.add('visible');
+            preview.setAttribute('aria-hidden', 'false');
+        }
+
+        function hidePreview() {
+            preview.classList.remove('visible');
+            preview.setAttribute('aria-hidden', 'true');
+        }
+
+        document.querySelectorAll('.product-row').forEach((row) => {
+            row.addEventListener('mouseenter', (event) => showPreview(row, event));
+            row.addEventListener('mousemove', positionPreview);
+            row.addEventListener('mouseleave', hidePreview);
+            row.addEventListener('focusin', (event) => showPreview(row, event));
+            row.addEventListener('focusout', hidePreview);
+        });
+    </script>
+</body>
+</html>
